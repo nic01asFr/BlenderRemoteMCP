@@ -314,15 +314,16 @@ def test_avec_en_tete_le_code_python_part_du_dossier_du_projet(client_mcp, cle, 
     # ne decalent que d'une.
     premiere, reste = code.split("\n", 1)
     assert reste == "result = 2"
-    assert "PROJET_DIR" in premiere and repr(dossier) in premiere and "chdir" in premiere
+    assert "PROJET_DIR" in premiere and repr(dossier) in premiere
+    # Blender est partage : son repertoire courant ne doit pas suivre le
+    # dernier projet, sinon un appel sans projet ecrirait chez lui.
+    assert "chdir" not in premiere
     ns = {}
     ancien = os.getcwd()
-    try:
-        exec(premiere, ns)
-        assert ns["PROJET_DIR"] == dossier
-        assert Path(os.getcwd()) == Path(dossier)
-    finally:
-        os.chdir(ancien)
+    exec(premiere, ns)
+    assert ns["PROJET_DIR"] == dossier
+    assert os.getcwd() == ancien
+    assert Path(dossier).is_dir()
 
 
 def test_avec_en_tete_la_liste_des_sauvegardes_lit_le_dossier_du_projet(client_mcp, cle, appels, tmp_path):

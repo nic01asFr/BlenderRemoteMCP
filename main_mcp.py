@@ -423,8 +423,8 @@ result = "cleared"
 async def mcp_execute_python(user_id: str, code: str) -> str:
     """Execute Python code in Blender."""
     try:
-        # Dans un projet de l'Atelier, le code part du dossier du projet
-        # (PROJET_DIR) : une seule ligne ajoutee devant.
+        # Dans un projet de l'Atelier, le code recoit PROJET_DIR, le dossier
+        # du projet : une seule ligne ajoutee devant.
         code = projets_atelier.prefixe_code() + code
         result = await _call_blender(user_id, "/api/execute", "POST", {"code": code})
         if result.get("success"):

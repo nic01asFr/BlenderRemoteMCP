@@ -19,8 +19,9 @@ provisoire voisin, verifie, puis remplace la cible d'un coup : un depot rate
 ne laisse ni fichier partiel ni ancien contenu abime.
 
 **Projet courant.** Une requete MCP qui porte `X-Atelier-Projet: <slug>`
-travaille dans le dossier de ce projet : sauvegardes et chargements de
-`.blend`, et repertoire courant du code Python execute. Sans l'en-tete, rien
+travaille dans le dossier de ce projet : sauvegardes, chargements et liste
+des `.blend`, et variable `PROJET_DIR` donnee au code Python execute (le
+repertoire courant de Blender, partage, ne bouge pas). Sans l'en-tete, rien
 ne change.
 """
 
@@ -252,10 +253,14 @@ def fichier_blend(nom: str) -> str:
 
 
 def prefixe_code() -> str:
-    """Une ligne a placer devant le code execute dans Blender : PROJET_DIR et repertoire courant."""
+    """Une ligne a placer devant le code execute dans Blender : PROJET_DIR, le dossier du projet.
+
+    Pas de changement de repertoire courant : Blender est partage, et son
+    repertoire courant suivrait le dernier projet appelant.
+    """
     dossier = dossier_courant()
     if dossier is None:
         return ""
     dossier.mkdir(parents=True, exist_ok=True)
     d = repr(str(dossier))
-    return f"import os as _os; PROJET_DIR = {d}; _os.makedirs(PROJET_DIR, exist_ok=True); _os.chdir(PROJET_DIR)\n"
+    return f"PROJET_DIR = {d}\n"
