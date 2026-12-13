@@ -48,6 +48,7 @@ from src.auth import (AuthManager, UserCreate, UserLogin, TokenResponse,
 from src import oauth_mcp
 from src import guidance as guidance_mod
 from src import projets_atelier
+from src import scene_projet
 from src.guidance import build_context, infer_phase, substitute_params
 
 # Configuration
@@ -171,11 +172,16 @@ async def lifespan(app: FastAPI):
                 logger.info(f"{oubliees} session(s) MCP inactive(s) oubliee(s)")
 
     concierge = asyncio.create_task(_concierge_sessions())
+    enregistreur = (
+        asyncio.create_task(_enregistrement_auto_des_scenes()) if _garde_scene is not None else None
+    )
 
     yield
 
     logger.info("Shutting down...")
     concierge.cancel()
+    if enregistreur is not None:
+        enregistreur.cancel()
     # Cancel all autosave tasks
     for task in _autosave_tasks.values():
         task.cancel()
@@ -317,6 +323,29 @@ def _start_autosave(user_id: str):
                 pass
 
     _autosave_tasks[user_id] = asyncio.create_task(autosave_loop())
+
+
+# Mode mono : un seul Blender, une scene par projet de l'Atelier (src/scene_projet.py).
+async def _executer_dans_blender(code: str) -> dict:
+    return await _call_blender("", "/api/execute", "POST", {"code": code})
+
+
+_garde_scene: scene_projet.GardeScene | None = (
+    None if MULTI_USER_MODE else scene_projet.GardeScene(_executer_dans_blender)
+)
+ENREGISTREMENT_AUTO_S = int(os.environ.get("ATELIER_SCENE_ENREGISTREMENT_S", "300"))
+
+
+async def _enregistrement_auto_des_scenes():
+    """Toutes les 5 minutes, la scene ouverte d'un projet est enregistree si elle a change."""
+    while True:
+        await asyncio.sleep(ENREGISTREMENT_AUTO_S)
+        try:
+            fichier = await _garde_scene.enregistrer_si_modifiee()
+            if fichier:
+                logger.info(f"Scene enregistree automatiquement : {fichier}")
+        except Exception as e:
+            logger.warning(f"Enregistrement automatique de la scene impossible : {e}")
 
 
 # MCP Tool implementations
@@ -2565,6 +2594,20 @@ async def mcp_handler(request: Request):
                 "error": {"code": -32602, "message": f"En-tete {projets_atelier.ENTETE_PROJET} invalide"},
             },
         )
+    # Un outil appele pour un projet travaille sur la scene de ce projet :
+    # la garde l'ouvre d'abord, sans jamais ecraser celle d'un autre.
+    garde = _garde_scene if (projet and method == "tools/call") else None
+    if garde is not None:
+        try:
+            await garde.assurer(projet)
+        except (scene_projet.Occupe, scene_projet.EchecScene) as exc:
+            reponse = {
+                "jsonrpc": "2.0", "id": req_id,
+                "result": {"content": [{"type": "text", "text": f"Error: {exc}"}], "isError": True},
+            }
+            if accepte_sse:
+                return _sse_response(reponse, session_id)
+            return JSONResponse(content=reponse, headers={"mcp-session-id": session_id})
     marque = projets_atelier.PROJET_COURANT.set(projet or None)
     try:
         reponse = await handle_mcp_request(
@@ -2574,6 +2617,11 @@ async def mcp_handler(request: Request):
         )
     finally:
         projets_atelier.PROJET_COURANT.reset(marque)
+        if garde is not None:
+            try:
+                await garde.apres_appel(projet)
+            except Exception as e:
+                logger.warning(f"Scene du projet {projet} : suivi impossible apres l'appel ({e})")
     if reponse is None:
         return Response(status_code=202, headers={"mcp-session-id": session_id})
 
@@ -3229,7 +3277,35 @@ async def _cle_complete(request: Request) -> bool:
     return user is not None and portee is None
 
 
-app.include_router(projets_atelier.routeur(_cle_complete))
+async def _avant_liste(slug: str) -> None:
+    """La scene ouverte du projet est enregistree avant que l'Atelier ne copie son dossier."""
+    if _garde_scene is not None:
+        await _garde_scene.enregistrer_si_modifiee(slug)
+
+
+async def _ouvrir_projet(slug: str) -> JSONResponse:
+    """Ouvre la scene du projet dans le Blender partage (le bureau de l'Atelier s'ouvre dessus)."""
+    if _garde_scene is None:
+        return JSONResponse(status_code=409, content={"erreur": "une instance par utilisateur : rien a ouvrir"})
+    try:
+        return JSONResponse(content=await _garde_scene.assurer(slug))
+    except scene_projet.Occupe as exc:
+        return JSONResponse(
+            status_code=409,
+            content={"erreur": str(exc), "occupe_par": exc.projet, "reessayer_dans_s": exc.reessayer_dans_s},
+        )
+    except scene_projet.EchecScene as exc:
+        return JSONResponse(status_code=502, content={"erreur": str(exc)})
+
+
+app.include_router(
+    projets_atelier.routeur(
+        _cle_complete,
+        avant_liste=_avant_liste,
+        fichier_ouvert=lambda: _garde_scene.fichier_connu if _garde_scene is not None else "",
+        ouvrir=_ouvrir_projet,
+    )
+)
 
 
 # =============================================================================

@@ -154,7 +154,19 @@ def _refus(statut: int, message: str) -> JSONResponse:
 def routeur(
     authentifier: Callable[[Request], Awaitable[bool]],
     racine_fn: Callable[[], Path] = racine,
+    *,
+    avant_liste: Callable[[str], Awaitable[None]] | None = None,
+    fichier_ouvert: Callable[[], str] | None = None,
+    ouvrir: Callable[[str], Awaitable[JSONResponse]] | None = None,
 ) -> APIRouter:
+    """Les routes d'echange d'un projet.
+
+    `avant_liste(slug)` : appele avant de lister le dossier (la scene ouverte
+    du projet y est enregistree, la copie de l'Atelier est a jour).
+    `fichier_ouvert()` : le fichier que Blender a ouvert ; un depot sur ce
+    fichier est refuse, sinon le prochain enregistrement l'ecraserait.
+    `ouvrir(slug)` : `POST /v1/projets/{slug}/ouvrir` ouvre la scene du projet.
+    """
     r = APIRouter()
 
     async def _cible(request: Request, slug: str, chemin: str | None):
@@ -175,6 +187,11 @@ def routeur(
         dossier, refus = await _cible(request, slug, None)
         if refus:
             return refus
+        if avant_liste is not None:
+            try:
+                await avant_liste(slug)
+            except Exception:  # noqa: BLE001 - la liste reste servie, sans enregistrement
+                pass
         return {"fichiers": await run_in_threadpool(lister, dossier)}
 
     @r.get("/v1/projets/{slug}/fichiers/{chemin:path}")
@@ -206,6 +223,9 @@ def routeur(
             return _refus(413, "fichier trop gros")
         if fichier.exists() and not fichier.is_file():
             return _refus(400, "la cible n'est pas un fichier")
+        ouvert = fichier_ouvert() if fichier_ouvert is not None else ""
+        if ouvert and Path(ouvert).resolve() == fichier.resolve():
+            return _refus(409, "ce fichier est la scene ouverte dans Blender : le deposer ecraserait le travail en cours")
         try:
             fichier.parent.mkdir(parents=True, exist_ok=True)
             # Un lien a pu apparaitre entre la verification et la creation.
@@ -230,6 +250,14 @@ def routeur(
         finally:
             provisoire.unlink(missing_ok=True)
         return JSONResponse(status_code=201, content={"chemin": chemin, "taille": taille, "sha256": sha})
+
+    if ouvrir is not None:
+        @r.post("/v1/projets/{slug}/ouvrir")
+        async def ouvrir_projet(request: Request, slug: str):
+            _, refus = await _cible(request, slug, None)
+            if refus:
+                return refus
+            return await ouvrir(slug)
 
     return r
 

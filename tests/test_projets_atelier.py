@@ -352,6 +352,86 @@ def test_le_nom_de_sauvegarde_ne_sort_pas_du_dossier_du_projet(client_mcp, cle, 
     assert not any(e == "/api/save" for e, _, _ in appels)
 
 
+# ── Une scene par projet dans le Blender partage (mode mono) ─────────────────
+
+@pytest.fixture
+def blender_mono(serveur, appels, monkeypatch, tmp_path):
+    """Le serveur en mode mono : la garde travaille sur un faux Blender qui ecrit de vrais fichiers."""
+    from src import scene_projet
+    from test_scene_projet import FauxBlender
+
+    ancien = tmp_path / "ancien.blend"
+    ancien.write_text("ancienne scene", encoding="utf-8")
+    faux = FauxBlender(fichier=str(ancien), contenu="ancienne scene")
+    monkeypatch.setenv("ATELIER_SCENES_SANS_PROJET", str(tmp_path / "scenes"))
+    monkeypatch.setattr(serveur, "_garde_scene", scene_projet.GardeScene(faux.executer))
+    return faux
+
+
+def test_un_outil_du_projet_ouvre_la_scene_du_projet(client_mcp, cle, appels, blender_mono, tmp_path):
+    r = _outil(client_mcp, cle, "list_objects", {}, projet="bati-3d")
+    assert r.status_code == 200, r.text
+    assert blender_mono.fichier == str(tmp_path / "atelier" / "bati-3d" / "bati-3d.blend")
+    assert ("/api/objects", "GET", None) in appels
+
+
+def test_un_projet_actif_n_est_pas_ecrase_par_un_autre(client_mcp, cle, appels, blender_mono, tmp_path):
+    _outil(client_mcp, cle, "list_objects", {}, projet="projet-a")
+    blender_mono.travailler("travail de A")
+    appels.clear()
+    r = _outil(client_mcp, cle, "save_project", {"name": "b"}, projet="projet-b")
+    assert r.status_code == 200
+    resultat = r.json()["result"]
+    assert resultat["isError"] is True
+    assert "projet-a" in resultat["content"][0]["text"]
+    # L'outil n'a pas tourne, la scene de A est intacte et toujours ouverte.
+    assert appels == []
+    assert blender_mono.fichier == str(tmp_path / "atelier" / "projet-a" / "projet-a.blend")
+    assert blender_mono.contenu == "travail de A" and blender_mono.modifie
+
+
+def test_sans_en_tete_la_garde_ne_bascule_pas(client_mcp, cle, appels, blender_mono, tmp_path):
+    _outil(client_mcp, cle, "list_objects", {})
+    assert blender_mono.fichier == str(tmp_path / "ancien.blend")
+
+
+def test_la_liste_du_dossier_enregistre_d_abord_la_scene(client_mcp, cle, appels, blender_mono, tmp_path):
+    _outil(client_mcp, cle, "list_objects", {}, projet="bati-3d")
+    blender_mono.travailler("toits drapes")
+    r = client_mcp.get("/v1/projets/bati-3d/fichiers", headers={"Authorization": f"Bearer {cle}"})
+    assert r.status_code == 200
+    scene = tmp_path / "atelier" / "bati-3d" / "bati-3d.blend"
+    assert scene.read_text(encoding="utf-8") == "toits drapes"
+    assert {"chemin": "bati-3d.blend", "taille": len(b"toits drapes"), "sha256": _sha(b"toits drapes")} in r.json()[
+        "fichiers"
+    ]
+
+
+def test_deposer_sur_la_scene_ouverte_est_refuse(client_mcp, cle, appels, blender_mono, tmp_path):
+    _outil(client_mcp, cle, "list_objects", {}, projet="bati-3d")
+    blender_mono.travailler("travail en cours")
+    donnees = b"une autre version"
+    r = client_mcp.put(
+        "/v1/projets/bati-3d/fichiers/bati-3d.blend",
+        headers={"Authorization": f"Bearer {cle}", "X-Sha256": _sha(donnees)},
+        content=donnees,
+    )
+    assert r.status_code == 409
+    assert blender_mono.contenu == "travail en cours"
+    assert (tmp_path / "atelier" / "bati-3d" / "bati-3d.blend").read_text(encoding="utf-8") == "scene vide"
+
+
+def test_ouvrir_un_projet_par_la_route(client_mcp, cle, appels, blender_mono, tmp_path):
+    assert client_mcp.post("/v1/projets/bati-3d/ouvrir").status_code == 401
+    r = client_mcp.post("/v1/projets/bati-3d/ouvrir", headers={"Authorization": f"Bearer {cle}"})
+    assert r.status_code == 200, r.text
+    assert r.json()["fichier"] == str(tmp_path / "atelier" / "bati-3d" / "bati-3d.blend")
+    blender_mono.travailler("travail de bati-3d")
+    r = client_mcp.post("/v1/projets/autre/ouvrir", headers={"Authorization": f"Bearer {cle}"})
+    assert r.status_code == 409
+    assert r.json()["occupe_par"] == "bati-3d"
+
+
 def test_l_echange_est_branche_sur_le_serveur_avec_sa_cle(client_mcp, cle, appels, tmp_path):
     assert client_mcp.get("/v1/projets/bati-3d/fichiers").status_code == 401
     donnees = b"hello"
