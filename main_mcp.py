@@ -47,6 +47,8 @@ from src.auth import (AuthManager, UserCreate, UserLogin, TokenResponse,
                       SCOPED_PREFIX, TOUS_LES_OUTILS)
 from src import oauth_mcp
 from src import guidance as guidance_mod
+from src import projets_atelier
+from src import scene_projet
 from src.guidance import build_context, infer_phase, substitute_params
 
 # Configuration
@@ -170,11 +172,16 @@ async def lifespan(app: FastAPI):
                 logger.info(f"{oubliees} session(s) MCP inactive(s) oubliee(s)")
 
     concierge = asyncio.create_task(_concierge_sessions())
+    enregistreur = (
+        asyncio.create_task(_enregistrement_auto_des_scenes()) if _garde_scene is not None else None
+    )
 
     yield
 
     logger.info("Shutting down...")
     concierge.cancel()
+    if enregistreur is not None:
+        enregistreur.cancel()
     # Cancel all autosave tasks
     for task in _autosave_tasks.values():
         task.cancel()
@@ -318,6 +325,29 @@ def _start_autosave(user_id: str):
     _autosave_tasks[user_id] = asyncio.create_task(autosave_loop())
 
 
+# Mode mono : un seul Blender, une scene par projet de l'Atelier (src/scene_projet.py).
+async def _executer_dans_blender(code: str) -> dict:
+    return await _call_blender("", "/api/execute", "POST", {"code": code})
+
+
+_garde_scene: scene_projet.GardeScene | None = (
+    None if MULTI_USER_MODE else scene_projet.GardeScene(_executer_dans_blender)
+)
+ENREGISTREMENT_AUTO_S = int(os.environ.get("ATELIER_SCENE_ENREGISTREMENT_S", "300"))
+
+
+async def _enregistrement_auto_des_scenes():
+    """Toutes les 5 minutes, la scene ouverte d'un projet est enregistree si elle a change."""
+    while True:
+        await asyncio.sleep(ENREGISTREMENT_AUTO_S)
+        try:
+            fichier = await _garde_scene.enregistrer_si_modifiee()
+            if fichier:
+                logger.info(f"Scene enregistree automatiquement : {fichier}")
+        except Exception as e:
+            logger.warning(f"Enregistrement automatique de la scene impossible : {e}")
+
+
 # MCP Tool implementations
 async def mcp_list_objects(user_id: str) -> str:
     """List all objects in the current Blender scene."""
@@ -422,6 +452,9 @@ result = "cleared"
 async def mcp_execute_python(user_id: str, code: str) -> str:
     """Execute Python code in Blender."""
     try:
+        # Dans un projet de l'Atelier, le code recoit PROJET_DIR, le dossier
+        # du projet : une seule ligne ajoutee devant.
+        code = projets_atelier.prefixe_code() + code
         result = await _call_blender(user_id, "/api/execute", "POST", {"code": code})
         if result.get("success"):
             return f"Executed. Result: {result.get('result', 'None')}"
@@ -544,7 +577,7 @@ async def mcp_save_project(user_id: str, name: str) -> str:
     """Save current scene as a project."""
     try:
         await _call_blender(user_id, "/api/save", "POST", {
-            "filepath": f"/projects/{name}.blend"
+            "filepath": projets_atelier.fichier_blend(name)
         })
         return f"Saved as {name}"
     except Exception as e:
@@ -555,7 +588,7 @@ async def mcp_load_project(user_id: str, name: str) -> str:
     """Load a saved project."""
     try:
         await _call_blender(user_id, "/api/load", "POST", {
-            "filepath": f"/projects/{name}.blend"
+            "filepath": projets_atelier.fichier_blend(name)
         })
         objects = await _call_blender(user_id, "/api/objects")
         return f"Loaded {name} ({len(objects)} objects)"
@@ -567,7 +600,7 @@ async def mcp_save_as(user_id: str, name: str) -> str:
     """Save current scene as a new version/branch without modifying original."""
     try:
         await _call_blender(user_id, "/api/save", "POST", {
-            "filepath": f"/projects/{name}.blend"
+            "filepath": projets_atelier.fichier_blend(name)
         })
         return f"Saved as new version: {name}"
     except Exception as e:
@@ -577,13 +610,14 @@ async def mcp_save_as(user_id: str, name: str) -> str:
 async def mcp_list_projects(user_id: str) -> str:
     """List all saved projects for this user."""
     try:
-        code = """
+        dossier = projets_atelier.dossier_courant()
+        code = f"_dir = {str(dossier or '/projects')!r}\n" + """
 import os
 projects = []
-if os.path.exists('/projects'):
-    for f in os.listdir('/projects'):
+if os.path.exists(_dir):
+    for f in os.listdir(_dir):
         if f.endswith('.blend'):
-            path = os.path.join('/projects', f)
+            path = os.path.join(_dir, f)
             size = os.path.getsize(path)
             projects.append({'name': f[:-6], 'size': size})
 result = projects
@@ -2548,11 +2582,46 @@ async def mcp_handler(request: Request):
             logger.info(f"Pre-demarrage de Blender pour {user.id[:8]}")
         return Response(status_code=202, headers={"mcp-session-id": session_id})
 
-    reponse = await handle_mcp_request(
-        body, user.id, session_id, portee,
-        base_url=_public_base_url(request),
-        api_key=jeton,
-    )
+    # Projet de l'Atelier : les outils travaillent dans son dossier, pour
+    # cette requete seulement.
+    projet = request.headers.get(projets_atelier.ENTETE_PROJET)
+    if projet is not None and not projets_atelier.slug_valide(projet):
+        return JSONResponse(
+            status_code=400,
+            headers={"mcp-session-id": session_id},
+            content={
+                "jsonrpc": "2.0", "id": req_id,
+                "error": {"code": -32602, "message": f"En-tete {projets_atelier.ENTETE_PROJET} invalide"},
+            },
+        )
+    # Un outil appele pour un projet travaille sur la scene de ce projet :
+    # la garde l'ouvre d'abord, sans jamais ecraser celle d'un autre.
+    garde = _garde_scene if (projet and method == "tools/call") else None
+    if garde is not None:
+        try:
+            await garde.assurer(projet)
+        except (scene_projet.Occupe, scene_projet.EchecScene) as exc:
+            reponse = {
+                "jsonrpc": "2.0", "id": req_id,
+                "result": {"content": [{"type": "text", "text": f"Error: {exc}"}], "isError": True},
+            }
+            if accepte_sse:
+                return _sse_response(reponse, session_id)
+            return JSONResponse(content=reponse, headers={"mcp-session-id": session_id})
+    marque = projets_atelier.PROJET_COURANT.set(projet or None)
+    try:
+        reponse = await handle_mcp_request(
+            body, user.id, session_id, portee,
+            base_url=_public_base_url(request),
+            api_key=jeton,
+        )
+    finally:
+        projets_atelier.PROJET_COURANT.reset(marque)
+        if garde is not None:
+            try:
+                await garde.apres_appel(projet)
+            except Exception as e:
+                logger.warning(f"Scene du projet {projet} : suivi impossible apres l'appel ({e})")
     if reponse is None:
         return Response(status_code=202, headers={"mcp-session-id": session_id})
 
@@ -3193,6 +3262,50 @@ async def health_ready():
 
     detail["status"] = "ready" if pret else "not-ready"
     return JSONResponse(content=detail, status_code=200 if pret else 503)
+
+
+# =============================================================================
+# ECHANGE DE FICHIERS AVEC L'ATELIER (contrat des applications de bureau)
+# =============================================================================
+
+async def _cle_complete(request: Request) -> bool:
+    """Une cle maitresse seulement : une cle scopee ne donne que des outils."""
+    entete = request.headers.get("Authorization", "")
+    if not entete.startswith("Bearer "):
+        return False
+    user, portee = await _resoudre_cle(entete[7:].strip())
+    return user is not None and portee is None
+
+
+async def _avant_liste(slug: str) -> None:
+    """La scene ouverte du projet est enregistree avant que l'Atelier ne copie son dossier."""
+    if _garde_scene is not None:
+        await _garde_scene.enregistrer_si_modifiee(slug)
+
+
+async def _ouvrir_projet(slug: str) -> JSONResponse:
+    """Ouvre la scene du projet dans le Blender partage (le bureau de l'Atelier s'ouvre dessus)."""
+    if _garde_scene is None:
+        return JSONResponse(status_code=409, content={"erreur": "une instance par utilisateur : rien a ouvrir"})
+    try:
+        return JSONResponse(content=await _garde_scene.assurer(slug))
+    except scene_projet.Occupe as exc:
+        return JSONResponse(
+            status_code=409,
+            content={"erreur": str(exc), "occupe_par": exc.projet, "reessayer_dans_s": exc.reessayer_dans_s},
+        )
+    except scene_projet.EchecScene as exc:
+        return JSONResponse(status_code=502, content={"erreur": str(exc)})
+
+
+app.include_router(
+    projets_atelier.routeur(
+        _cle_complete,
+        avant_liste=_avant_liste,
+        fichier_ouvert=lambda: _garde_scene.fichier_connu if _garde_scene is not None else "",
+        ouvrir=_ouvrir_projet,
+    )
+)
 
 
 # =============================================================================
