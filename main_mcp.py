@@ -47,6 +47,7 @@ from src.auth import (AuthManager, UserCreate, UserLogin, TokenResponse,
                       SCOPED_PREFIX, TOUS_LES_OUTILS)
 from src import oauth_mcp
 from src import guidance as guidance_mod
+from src import projets_atelier
 from src.guidance import build_context, infer_phase, substitute_params
 
 # Configuration
@@ -422,6 +423,9 @@ result = "cleared"
 async def mcp_execute_python(user_id: str, code: str) -> str:
     """Execute Python code in Blender."""
     try:
+        # Dans un projet de l'Atelier, le code part du dossier du projet
+        # (PROJET_DIR) : une seule ligne ajoutee devant.
+        code = projets_atelier.prefixe_code() + code
         result = await _call_blender(user_id, "/api/execute", "POST", {"code": code})
         if result.get("success"):
             return f"Executed. Result: {result.get('result', 'None')}"
@@ -544,7 +548,7 @@ async def mcp_save_project(user_id: str, name: str) -> str:
     """Save current scene as a project."""
     try:
         await _call_blender(user_id, "/api/save", "POST", {
-            "filepath": f"/projects/{name}.blend"
+            "filepath": projets_atelier.fichier_blend(name)
         })
         return f"Saved as {name}"
     except Exception as e:
@@ -555,7 +559,7 @@ async def mcp_load_project(user_id: str, name: str) -> str:
     """Load a saved project."""
     try:
         await _call_blender(user_id, "/api/load", "POST", {
-            "filepath": f"/projects/{name}.blend"
+            "filepath": projets_atelier.fichier_blend(name)
         })
         objects = await _call_blender(user_id, "/api/objects")
         return f"Loaded {name} ({len(objects)} objects)"
@@ -567,7 +571,7 @@ async def mcp_save_as(user_id: str, name: str) -> str:
     """Save current scene as a new version/branch without modifying original."""
     try:
         await _call_blender(user_id, "/api/save", "POST", {
-            "filepath": f"/projects/{name}.blend"
+            "filepath": projets_atelier.fichier_blend(name)
         })
         return f"Saved as new version: {name}"
     except Exception as e:
@@ -577,13 +581,14 @@ async def mcp_save_as(user_id: str, name: str) -> str:
 async def mcp_list_projects(user_id: str) -> str:
     """List all saved projects for this user."""
     try:
-        code = """
+        dossier = projets_atelier.dossier_courant()
+        code = f"_dir = {str(dossier or '/projects')!r}\n" + """
 import os
 projects = []
-if os.path.exists('/projects'):
-    for f in os.listdir('/projects'):
+if os.path.exists(_dir):
+    for f in os.listdir(_dir):
         if f.endswith('.blend'):
-            path = os.path.join('/projects', f)
+            path = os.path.join(_dir, f)
             size = os.path.getsize(path)
             projects.append({'name': f[:-6], 'size': size})
 result = projects
@@ -2548,11 +2553,27 @@ async def mcp_handler(request: Request):
             logger.info(f"Pre-demarrage de Blender pour {user.id[:8]}")
         return Response(status_code=202, headers={"mcp-session-id": session_id})
 
-    reponse = await handle_mcp_request(
-        body, user.id, session_id, portee,
-        base_url=_public_base_url(request),
-        api_key=jeton,
-    )
+    # Projet de l'Atelier : les outils travaillent dans son dossier, pour
+    # cette requete seulement.
+    projet = request.headers.get(projets_atelier.ENTETE_PROJET)
+    if projet is not None and not projets_atelier.slug_valide(projet):
+        return JSONResponse(
+            status_code=400,
+            headers={"mcp-session-id": session_id},
+            content={
+                "jsonrpc": "2.0", "id": req_id,
+                "error": {"code": -32602, "message": f"En-tete {projets_atelier.ENTETE_PROJET} invalide"},
+            },
+        )
+    marque = projets_atelier.PROJET_COURANT.set(projet or None)
+    try:
+        reponse = await handle_mcp_request(
+            body, user.id, session_id, portee,
+            base_url=_public_base_url(request),
+            api_key=jeton,
+        )
+    finally:
+        projets_atelier.PROJET_COURANT.reset(marque)
     if reponse is None:
         return Response(status_code=202, headers={"mcp-session-id": session_id})
 
@@ -3193,6 +3214,22 @@ async def health_ready():
 
     detail["status"] = "ready" if pret else "not-ready"
     return JSONResponse(content=detail, status_code=200 if pret else 503)
+
+
+# =============================================================================
+# ECHANGE DE FICHIERS AVEC L'ATELIER (contrat des applications de bureau)
+# =============================================================================
+
+async def _cle_complete(request: Request) -> bool:
+    """Une cle maitresse seulement : une cle scopee ne donne que des outils."""
+    entete = request.headers.get("Authorization", "")
+    if not entete.startswith("Bearer "):
+        return False
+    user, portee = await _resoudre_cle(entete[7:].strip())
+    return user is not None and portee is None
+
+
+app.include_router(projets_atelier.routeur(_cle_complete))
 
 
 # =============================================================================
