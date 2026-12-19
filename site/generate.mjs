@@ -445,3 +445,11 @@ if (isMain) {
   const { out, bytes } = generate();
   console.log(`Wrote ${out} (${bytes} bytes)`);
 }
+
+// Référencement commun aux vitrines (site/seo.mjs, site/seo.json) : description
+// courte, hreflang, Open Graph, données structurées, sitemap, llms.txt.
+if (isMain) {
+  const { completer } = await import("./seo.mjs");
+  completer(DIST, JSON.parse(fs.readFileSync(new URL("./seo.json", import.meta.url), "utf8")));
+  console.log("[site] référencement complété (seo.mjs)");
+}

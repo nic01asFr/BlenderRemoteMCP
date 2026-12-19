@@ -1,0 +1,13 @@
+{
+  "nom": "BlenderRemoteMCP",
+  "depot": "https://github.com/nic01asFr/BlenderRemoteMCP",
+  "base": "/BlenderRemoteMCP/",
+  "pages": [
+    {
+      "lang": "fr",
+      "fichier": "index.html",
+      "chemin": "",
+      "description": "Blender 4.0 dans le cloud, piloté par un agent via MCP — canvas noVNC live, outils scène / matériaux / rendu, déployable sur SSPCloud."
+    }
+  ]
+}
