@@ -419,6 +419,7 @@ export function rendreHtml(v, base = BASE) {
       Doc technique dans le dépôt.
     </footer>
   </div>
+  <script src="https://nic01asfr.github.io/reseau.js" data-projet="blenderremotemcp" defer></script>
 </body>
 </html>
 `;
