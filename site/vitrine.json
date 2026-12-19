@@ -7,7 +7,7 @@
   "points": [
     {
       "titre": "Blender réel, pas une démo",
-      "texte": "Instance Blender 4.0 avec GUI sur Xvfb, exposée en noVNC. L’agent agit sur bpy ; toi tu vois la scène dans le navigateur."
+      "texte": "Instance Blender 4.0 avec GUI sur Xvfb, exposée en noVNC. L’agent agit sur bpy ; la scène reste visible dans le navigateur."
     },
     {
       "titre": "MCP Streamable HTTP",
@@ -22,12 +22,12 @@
       "texte": "Image all-in-one sur GHCR, chart Helm avec Mes services Onyxia, PVC /projects et auth persistante."
     }
   ],
-  "titreFonctionnalites": "Ce que tu peux faire",
+  "titreFonctionnalites": "Ce qu’il permet",
   "fonctionnalites": [
     {
       "titre": "Scène et objets",
       "texte": "Créer, transformer, dupliquer, collections, caméra, studio lighting — le cœur métier 3D accessible en language naturel via l’agent.",
-      "pourQui": "Quand tu veux prototyper une scène sans ouvrir Blender localement."
+      "pourQui": "Pour prototyper une scène sans ouvrir Blender localement."
     },
     {
       "titre": "Matériaux et rendu",
@@ -52,14 +52,14 @@
   ],
   "encart": {
     "titre": "Une clé, un Blender",
-    "texte": "Tu t’enregistres une fois (API key blender_…). Le même jeton authentifie le MCP et le canvas (?token=). Sur Onyxia, le PVC garde auth.json et les projets.",
+    "texte": "Un enregistrement unique (clé API blender_…). Le même jeton authentifie le MCP et le canvas (?token=). Sur Onyxia, le PVC garde auth.json et les projets.",
     "lien": {
       "libelle": "Voir le README",
       "url": "https://github.com/nic01asFr/BlenderRemoteMCP#readme"
     }
   },
   "produit": {
-    "accroche": "BlenderRemoteMCP expose Blender comme service MCP : l’agent construit la scène, tu regardes et tu intervient via le canvas — sur SSPCloud ou en local Docker.",
+    "accroche": "BlenderRemoteMCP expose Blender comme service MCP : l’agent construit la scène, la personne regarde et intervient via le canvas — sur SSPCloud ou en local avec Docker.",
     "chiffres": [
       { "valeur": "37", "libelle": "outils MCP" },
       { "valeur": "4.0", "libelle": "Blender" },
@@ -68,20 +68,20 @@
     "titreSequence": "Le parcours",
     "sequence": [
       {
-        "titre": "Tu déploies le service",
-        "texte": "docker-compose en local, ou chart Helm / image GHCR sur ton namespace SSPCloud."
+        "titre": "Déployer le service",
+        "texte": "docker-compose en local, ou chart Helm / image GHCR dans un namespace SSPCloud."
       },
       {
-        "titre": "Tu prends une clé API",
-        "texte": "POST /api/auth/register — tu branches le Bearer dans Cursor, Claude Desktop ou la Passerelle."
+        "titre": "Prendre une clé API",
+        "texte": "POST /api/auth/register — le Bearer se branche dans Cursor, Claude Desktop ou la Passerelle."
       },
       {
         "titre": "L’agent construit",
         "texte": "Objets, matériaux, lumière, rendu. get_screenshot pour vérifier dans le chat."
       },
       {
-        "titre": "Tu ouvres le canvas",
-        "texte": "L’agent appelle get_canvas_url (ou blender_desktop_ui) et te donne le lien noVNC live."
+        "titre": "Ouvrir le canvas",
+        "texte": "L’agent appelle get_canvas_url (ou blender_desktop_ui) et donne le lien noVNC en direct."
       }
     ],
     "titreContextes": "Quand ça compte",
@@ -93,7 +93,7 @@
       },
       {
         "titre": "Démo / atelier SSPCloud",
-        "texte": "Même espace Onyxia que tes autres services ; Suspend/Resume pour le quota.",
+        "texte": "Même espace Onyxia que les autres services ; Suspend/Resume pour le quota.",
         "pourquoi": "Un service jetable ne doit pas monopoliser le namespace."
       },
       {
