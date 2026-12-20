@@ -1,134 +1,403 @@
 {
+  "moteur": 1,
+  "slug": "blenderremotemcp",
   "nom": "BlenderRemoteMCP",
-  "pitch": "Blender 4.0 dans le cloud, piloté par un agent via MCP — canvas noVNC live, outils scène / matériaux / rendu, déployable sur SSPCloud.",
-  "couleur": "#ff6b35",
-  "tags": ["Blender", "MCP", "SSPCloud", "Onyxia", "noVNC"],
-  "depot": "https://github.com/nic01asFr/BlenderRemoteMCP",
-  "points": [
+  "depot": "nic01asFr/BlenderRemoteMCP",
+  "base": "/BlenderRemoteMCP/",
+  "registre": "technique",
+  "hote": "blender",
+  "licence": null,
+  "techs": [
+    "sspcloud",
+    "blender",
+    "mcp"
+  ],
+  "maj": "2026-12-20",
+  "inventaire": [
     {
-      "titre": "Blender réel, pas une démo",
-      "texte": "Instance Blender 4.0 avec GUI sur Xvfb, exposée en noVNC. L’agent agit sur bpy ; la scène reste visible dans le navigateur."
-    },
-    {
-      "titre": "MCP Streamable HTTP",
-      "texte": "Connecteur Cursor / Claude Desktop / Passerelle. Auth Bearer, sessions, 37 outils — create, matériaux, éclairage, rendu, execute_python."
-    },
-    {
-      "titre": "Lien canvas pour l’utilisateur",
-      "texte": "get_canvas_url et blender_desktop_ui (MCP Apps) : l’agent doit partager l’UI live, pas seulement décrire la scène."
-    },
-    {
-      "titre": "Fait pour SSPCloud",
-      "texte": "Image all-in-one sur GHCR, chart Helm avec Mes services Onyxia, PVC /projects et auth persistante."
+      "cle": "outils",
+      "fichier": "main_mcp.py",
+      "apres": "MCP_TOOLS = {",
+      "motif": "^    \"[a-z_]+\":\\s*\\{",
+      "attendu": 41
     }
   ],
-  "titreFonctionnalites": "Ce qu’il permet",
-  "fonctionnalites": [
-    {
-      "titre": "Scène et objets",
-      "texte": "Créer, transformer, dupliquer, collections, caméra, studio lighting — le cœur métier 3D accessible en language naturel via l’agent.",
-      "pourQui": "Pour prototyper une scène sans ouvrir Blender localement."
-    },
-    {
-      "titre": "Matériaux et rendu",
-      "texte": "Matériaux Principled, detect_gpu / configure_render (Cycles CPU ou GPU selon l’hôte), screenshots X11 du viewport live.",
-      "pourQui": "Pour vérifier le résultat dans le chat avant d’ouvrir le canvas."
-    },
-    {
-      "titre": "Python bpy",
-      "texte": "execute_python dans le processus Blender : scripts, géométrie procédurale, automatisations — résultat sérialisé pour l’agent.",
-      "pourQui": "Dès que les outils déclarés ne suffisent plus."
-    },
-    {
-      "titre": "Canvas noVNC + MCP Apps",
-      "texte": "GUI complète dans le navigateur ; resource ui://blenderremotemcp/desktop pour les hosts qui supportent MCP Apps.",
-      "pourQui": "Pour valider à l’œil ou reprendre la main sur le desktop."
-    },
-    {
-      "titre": "Déploiement Onyxia",
-      "texte": "Mode mono (pas de Docker-in-Docker) : StatefulSet, Ingress, Suspend/Resume dans Mes services.",
-      "pourQui": "Lab SSPCloud / pod utilisateur."
-    }
-  ],
-  "encart": {
-    "titre": "Une clé, un Blender",
-    "texte": "Un enregistrement unique (clé API blender_…). Le même jeton authentifie le MCP et le canvas (?token=). Sur Onyxia, le PVC garde auth.json et les projets.",
-    "lien": {
-      "libelle": "Voir le README",
-      "url": "https://github.com/nic01asFr/BlenderRemoteMCP#readme"
-    }
-  },
-  "produit": {
-    "accroche": "BlenderRemoteMCP expose Blender comme service MCP : l’agent construit la scène, la personne regarde et intervient via le canvas — sur SSPCloud ou en local avec Docker.",
-    "chiffres": [
-      { "valeur": "37", "libelle": "outils MCP" },
-      { "valeur": "4.0", "libelle": "Blender" },
-      { "valeur": "1", "libelle": "pod mono Onyxia" }
-    ],
-    "titreSequence": "Le parcours",
-    "sequence": [
+  "fr": {
+    "titre": "BlenderRemoteMCP : Blender dans le cloud, piloté par un agent MCP",
+    "description": "Blender 4.0 dans le cloud, piloté par un agent via MCP : canvas noVNC en direct, outils de scène, de matériaux et de rendu, déployable sur SSPCloud.",
+    "sur": "Bureau dans le navigateur",
+    "h1": "Blender dans le cloud, piloté par un agent",
+    "chapo": "Blender 4.0 dans le cloud, piloté par un agent via MCP : canvas noVNC en direct, outils de scène, de matériaux et de rendu, déployable sur SSPCloud.",
+    "actions": [
       {
-        "titre": "Déployer le service",
-        "texte": "docker-compose en local, ou chart Helm / image GHCR dans un namespace SSPCloud."
+        "texte": "Démarrer",
+        "href": "#s-demarrer-2"
       },
       {
-        "titre": "Prendre une clé API",
-        "texte": "POST /api/auth/register — le Bearer se branche dans Cursor, Claude Desktop ou la Passerelle."
-      },
-      {
-        "titre": "L’agent construit",
-        "texte": "Objets, matériaux, lumière, rendu. get_screenshot pour vérifier dans le chat."
-      },
-      {
-        "titre": "Ouvrir le canvas",
-        "texte": "L’agent appelle get_canvas_url (ou blender_desktop_ui) et donne le lien noVNC en direct."
+        "texte": "Code source",
+        "href": "https://github.com/nic01asFr/BlenderRemoteMCP"
       }
     ],
-    "titreContextes": "Quand ça compte",
-    "contextes": [
+    "sections": [
       {
-        "titre": "Agent sans Blender local",
-        "texte": "Machine légère ou lab distant : Blender tourne dans le pod, l’agent parle MCP.",
-        "pourquoi": "Sinon chaque poste doit installer et maintenir Blender."
+        "slot": "promesse",
+        "titre": "Une scène 3D construite en conversation",
+        "texte": [
+          "BlenderRemoteMCP expose Blender comme un service MCP : un agent construit la scène, la personne la regarde se construire et reprend la main dans le canvas, sur SSPCloud ou en local avec Docker."
+        ],
+        "points": [
+          {
+            "titre": "Un vrai Blender",
+            "texte": "Blender 4.0 avec son interface, sur un affichage virtuel exposé en noVNC. L’agent agit sur bpy ; la scène reste visible dans le navigateur."
+          },
+          {
+            "titre": "Un serveur MCP en HTTP",
+            "texte": "Transport Streamable HTTP, authentification par jeton porteur, sessions : Cursor, Claude Desktop ou une passerelle MCP s’y branchent."
+          },
+          {
+            "titre": "Le canvas partagé",
+            "texte": "get_canvas_url et blender_desktop_ui (MCP Apps) donnent à la personne le lien vers l’interface en direct, au lieu d’une simple description de la scène."
+          },
+          {
+            "titre": "Prévu pour SSPCloud",
+            "texte": "Image tout-en-un sur GHCR, chart Helm visible dans « Mes services » d’Onyxia, volume persistant pour les projets et les comptes."
+          }
+        ]
       },
       {
-        "titre": "Démo / atelier SSPCloud",
-        "texte": "Même espace Onyxia que les autres services ; Suspend/Resume pour le quota.",
-        "pourquoi": "Un service jetable ne doit pas monopoliser le namespace."
+        "slot": "capacites",
+        "titre": "Ce qu’il permet",
+        "chiffres": [
+          {
+            "valeur": "{{outils}}",
+            "libelle": "outils MCP ; une clé limitée ne voit que sa liste d’outils"
+          },
+          {
+            "valeur": "4.0",
+            "libelle": "version de Blender"
+          }
+        ],
+        "cartes": [
+          {
+            "titre": "Scène et objets",
+            "texte": "Créer, transformer et dupliquer des objets, ranger en collections, placer la caméra et un éclairage de studio : le cœur du travail 3D, en langage naturel par l’agent."
+          },
+          {
+            "titre": "Matériaux et rendu",
+            "texte": "Matériaux Principled, détection du GPU et réglage du rendu (Cycles sur processeur ou GPU selon l’hôte), captures de l’affichage en direct pour vérifier dans la conversation."
+          },
+          {
+            "titre": "Python dans Blender",
+            "texte": "execute_python lance un script dans le processus Blender : géométrie procédurale, automatisations ; le résultat revient sérialisé à l’agent."
+          },
+          {
+            "titre": "Canvas noVNC et MCP Apps",
+            "texte": "L’interface complète dans le navigateur, et une ressource ui://blenderremotemcp/desktop pour les clients qui affichent les MCP Apps."
+          },
+          {
+            "titre": "Déploiement Onyxia",
+            "texte": "Mode mono, sans Docker dans Docker : StatefulSet, Ingress, mise en pause et reprise depuis « Mes services »."
+          }
+        ]
       },
       {
-        "titre": "Boucle agent + validation visuelle",
-        "texte": "Screenshot dans le chat, canvas pour la main humaine — le même instance.",
-        "pourquoi": "Un rendu texte ne suffit pas pour la 3D."
+        "slot": "demarrer",
+        "titre": "Démarrer",
+        "texte": [
+          "Le service répond sur le port 8100. Une clé API s’obtient à l’inscription ; la même clé authentifie le serveur MCP et le canvas. Sur Onyxia, le chart Helm le place dans « Mes services »."
+        ],
+        "code": [
+          {
+            "titre": "Lancer (Docker)",
+            "texte": "git clone https://github.com/nic01asFr/BlenderRemoteMCP.git\ncd BlenderRemoteMCP\ndocker-compose up -d --build"
+          },
+          {
+            "titre": "Obtenir une clé API",
+            "texte": "curl -X POST http://localhost:8100/api/auth/register \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"email\":\"adresse@exemple.fr\",\"password\":\"<mot-de-passe>\"}'"
+          },
+          {
+            "titre": "Brancher un client MCP",
+            "texte": "{\n  \"mcpServers\": {\n    \"blender\": {\n      \"url\": \"http://localhost:8100/mcp\",\n      \"transport\": \"streamable-http\",\n      \"headers\": { \"Authorization\": \"Bearer <clé API>\" }\n    }\n  }\n}"
+          },
+          {
+            "titre": "Sur SSPCloud (chart Helm)",
+            "texte": "helm upgrade --install blender-remote-mcp deploy/onyxia/chart/blender-remote-mcp \\\n  -n user-$USER --set onyxia_user=$USER --set mcpApiKey=blender_…"
+          }
+        ]
+      },
+      {
+        "slot": "parcours",
+        "titre": "Le parcours",
+        "etapes": [
+          {
+            "titre": "Déployer le service",
+            "texte": "docker-compose en local, ou le chart Helm et l’image GHCR dans un espace SSPCloud."
+          },
+          {
+            "titre": "Prendre une clé API",
+            "texte": "L’inscription renvoie une clé, à poser comme jeton porteur dans Cursor, Claude Desktop ou une passerelle MCP."
+          },
+          {
+            "titre": "L’agent construit",
+            "texte": "Objets, matériaux, lumière, rendu ; get_screenshot permet de vérifier dans la conversation."
+          },
+          {
+            "titre": "Ouvrir le canvas",
+            "texte": "L’agent donne le lien noVNC (get_canvas_url, ou blender_desktop_ui) : la personne voit la même instance et peut reprendre la main."
+          }
+        ]
+      },
+      {
+        "slot": "usages",
+        "titre": "Quand ça compte",
+        "cartes": [
+          {
+            "titre": "Un agent sans Blender local",
+            "texte": "Sur une machine légère ou un lab distant, Blender tourne dans le pod et l’agent parle MCP ; aucun poste n’a à installer ni maintenir Blender."
+          },
+          {
+            "titre": "Une démonstration sur SSPCloud",
+            "texte": "Le service vit dans le même espace Onyxia que les autres et se met en pause pour ménager le quota."
+          },
+          {
+            "titre": "La 3D vérifiée à l’œil",
+            "texte": "Une capture dans la conversation, le canvas pour la main humaine, sur la même instance : un compte rendu en texte ne suffit pas pour la 3D."
+          }
+        ]
+      },
+      {
+        "slot": "journal",
+        "titre": "Nouveautés",
+        "journal": [
+          {
+            "date": "2026-09-11",
+            "texte": "Connexion OAuth au serveur MCP pour Claude Desktop."
+          },
+          {
+            "date": "2026-09-10",
+            "texte": "Bureau Blender plein cadre à l’adresse /desktop, et canvas exposé aux agents."
+          },
+          {
+            "date": "2026-09-08",
+            "texte": "Clés limitées et révocables, chacune avec sa liste d’outils autorisés."
+          },
+          {
+            "date": "2026-09-08",
+            "texte": "Le flux vidéo et le canal du canvas demandent désormais une authentification."
+          }
+        ]
+      },
+      {
+        "slot": "savoir",
+        "titre": "À savoir",
+        "points": [
+          {
+            "titre": "Captures et rendu",
+            "texte": "get_screenshot capture l’affichage de Blender ; un rendu Workbench sert de repli, et ses réglages sont rétablis ensuite, la scène pouvant être partagée entre sessions."
+          },
+          {
+            "titre": "GPU",
+            "texte": "Le rendu Cycles se règle sur processeur ou GPU selon ce que l’hôte fournit ; detect_gpu le dit avant de configurer."
+          },
+          {
+            "titre": "Sessions",
+            "texte": "Plusieurs agents peuvent ouvrir leur session sur la même instance et travailler en parallèle ; fermer une session n’arrête pas Blender. En mode multi-utilisateur, chaque conteneur s’arrête après 30 minutes d’inactivité et la scène est sauvegardée toutes les 5 minutes."
+          },
+          {
+            "titre": "Python sans bac à sable",
+            "texte": "execute_python exécute du code arbitraire dans le conteneur. C’est assumé pour un service Blender : conteneur jetable, sans accès à Docker en mode pod, processeur et mémoire plafonnés."
+          }
+        ]
       }
     ]
   },
-  "stack": {
-    "titre": "Stack ouverte · SSPCloud",
-    "texte": "Code ouvert, image GHCR, chart Helm versionné. Forme de service calquée sur QgisRemoteMCP — mono/multi, auth, skills, déployable sur pod.",
-    "items": [
-      "main_mcp.py — transport Streamable HTTP + outils",
-      "docker/blender-canvas — Blender 4.0 + addon + noVNC",
-      "docker/all-in-one — image mono pour Onyxia",
-      "deploy/onyxia/chart — Mes services + Suspend"
+  "en": {
+    "titre": "BlenderRemoteMCP: Blender in the cloud, driven by an MCP agent",
+    "description": "Blender 4.0 in the cloud, driven by an agent over MCP: live noVNC canvas, scene, material and rendering tools, deployable on SSPCloud.",
+    "sur": "Desktop in the browser",
+    "h1": "Blender in the cloud, driven by an agent",
+    "chapo": "Blender 4.0 in the cloud, driven by an agent over MCP: live noVNC canvas, scene, material and rendering tools, deployable on SSPCloud.",
+    "actions": [
+      {
+        "texte": "Get started",
+        "href": "#s-demarrer-2"
+      },
+      {
+        "texte": "Source code",
+        "href": "https://github.com/nic01asFr/BlenderRemoteMCP"
+      }
+    ],
+    "sections": [
+      {
+        "slot": "promesse",
+        "titre": "A 3D scene built in conversation",
+        "texte": [
+          "BlenderRemoteMCP exposes Blender as an MCP service: an agent builds the scene, the person watches it take shape and takes over in the canvas, on SSPCloud or locally with Docker."
+        ],
+        "points": [
+          {
+            "titre": "A real Blender",
+            "texte": "Blender 4.0 with its interface, on a virtual display exposed through noVNC. The agent acts on bpy; the scene stays visible in the browser."
+          },
+          {
+            "titre": "An MCP server over HTTP",
+            "texte": "Streamable HTTP transport, bearer-token authentication, sessions: Cursor, Claude Desktop or an MCP gateway connect to it."
+          },
+          {
+            "titre": "The shared canvas",
+            "texte": "get_canvas_url and blender_desktop_ui (MCP Apps) give the person the link to the live interface, instead of a mere description of the scene."
+          },
+          {
+            "titre": "Built for SSPCloud",
+            "texte": "All-in-one image on GHCR, Helm chart visible in Onyxia’s “My services”, persistent volume for projects and accounts."
+          }
+        ]
+      },
+      {
+        "slot": "capacites",
+        "titre": "What it does",
+        "chiffres": [
+          {
+            "valeur": "{{outils}}",
+            "libelle": "MCP tools; a limited key only sees its own tool list"
+          },
+          {
+            "valeur": "4.0",
+            "libelle": "Blender version"
+          }
+        ],
+        "cartes": [
+          {
+            "titre": "Scene and objects",
+            "texte": "Create, transform and duplicate objects, organise collections, place the camera and studio lighting: the core of 3D work, in natural language through the agent."
+          },
+          {
+            "titre": "Materials and rendering",
+            "texte": "Principled materials, GPU detection and render settings (Cycles on CPU or GPU depending on the host), captures of the live display to check within the conversation."
+          },
+          {
+            "titre": "Python inside Blender",
+            "texte": "execute_python runs a script inside the Blender process: procedural geometry, automation; the result comes back serialised to the agent."
+          },
+          {
+            "titre": "noVNC canvas and MCP Apps",
+            "texte": "The full interface in the browser, and a ui://blenderremotemcp/desktop resource for clients that display MCP Apps."
+          },
+          {
+            "titre": "Onyxia deployment",
+            "texte": "Single mode, no Docker in Docker: StatefulSet, Ingress, suspend and resume from “My services”."
+          }
+        ]
+      },
+      {
+        "slot": "demarrer",
+        "titre": "Get started",
+        "texte": [
+          "The service answers on port 8100. An API key is obtained at registration; the same key authenticates the MCP server and the canvas. On Onyxia, the Helm chart puts it in “My services”."
+        ],
+        "code": [
+          {
+            "titre": "Run (Docker)",
+            "texte": "git clone https://github.com/nic01asFr/BlenderRemoteMCP.git\ncd BlenderRemoteMCP\ndocker-compose up -d --build"
+          },
+          {
+            "titre": "Get an API key",
+            "texte": "curl -X POST http://localhost:8100/api/auth/register \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"email\":\"adresse@exemple.fr\",\"password\":\"<mot-de-passe>\"}'"
+          },
+          {
+            "titre": "Connect an MCP client",
+            "texte": "{\n  \"mcpServers\": {\n    \"blender\": {\n      \"url\": \"http://localhost:8100/mcp\",\n      \"transport\": \"streamable-http\",\n      \"headers\": { \"Authorization\": \"Bearer <clé API>\" }\n    }\n  }\n}"
+          },
+          {
+            "titre": "On SSPCloud (Helm chart)",
+            "texte": "helm upgrade --install blender-remote-mcp deploy/onyxia/chart/blender-remote-mcp \\\n  -n user-$USER --set onyxia_user=$USER --set mcpApiKey=blender_…"
+          }
+        ]
+      },
+      {
+        "slot": "parcours",
+        "titre": "How it works",
+        "etapes": [
+          {
+            "titre": "Deploy the service",
+            "texte": "docker-compose locally, or the Helm chart and the GHCR image in an SSPCloud namespace."
+          },
+          {
+            "titre": "Get an API key",
+            "texte": "Registration returns a key, to set as a bearer token in Cursor, Claude Desktop or an MCP gateway."
+          },
+          {
+            "titre": "The agent builds",
+            "texte": "Objects, materials, light, rendering; get_screenshot lets the result be checked in the conversation."
+          },
+          {
+            "titre": "Open the canvas",
+            "texte": "The agent gives the noVNC link (get_canvas_url, or blender_desktop_ui): the person sees the same instance and can take over."
+          }
+        ]
+      },
+      {
+        "slot": "usages",
+        "titre": "When it matters",
+        "cartes": [
+          {
+            "titre": "An agent with no local Blender",
+            "texte": "On a light machine or a remote lab, Blender runs in the pod and the agent speaks MCP; no workstation has to install or maintain Blender."
+          },
+          {
+            "titre": "A demonstration on SSPCloud",
+            "texte": "The service lives in the same Onyxia namespace as the others and can be suspended to spare the quota."
+          },
+          {
+            "titre": "3D checked by eye",
+            "texte": "A capture in the conversation, the canvas for the human hand, on the same instance: a text report is not enough for 3D."
+          }
+        ]
+      },
+      {
+        "slot": "journal",
+        "titre": "What’s new",
+        "journal": [
+          {
+            "date": "2026-09-11",
+            "texte": "OAuth connection to the MCP server for Claude Desktop."
+          },
+          {
+            "date": "2026-09-10",
+            "texte": "Full-frame Blender desktop at /desktop, and canvas exposed to agents."
+          },
+          {
+            "date": "2026-09-08",
+            "texte": "Limited, revocable keys, each with its list of allowed tools."
+          },
+          {
+            "date": "2026-09-08",
+            "texte": "The video stream and the canvas channel now require authentication."
+          }
+        ]
+      },
+      {
+        "slot": "savoir",
+        "titre": "Good to know",
+        "points": [
+          {
+            "titre": "Captures and rendering",
+            "texte": "get_screenshot captures Blender’s display; a Workbench render is the fallback, and its settings are restored afterwards, as the scene may be shared between sessions."
+          },
+          {
+            "titre": "GPU",
+            "texte": "Cycles rendering is set to CPU or GPU depending on what the host provides; detect_gpu tells before configuring."
+          },
+          {
+            "titre": "Sessions",
+            "texte": "Several agents can open their own session on the same instance and work in parallel; closing a session does not stop Blender. In multi-user mode, each container stops after 30 minutes of inactivity and the scene is saved every 5 minutes."
+          },
+          {
+            "titre": "Python without a sandbox",
+            "texte": "execute_python runs arbitrary code in the container. This is assumed for a Blender service: disposable container, no Docker access in pod mode, CPU and memory capped."
+          }
+        ]
+      }
     ]
-  },
-  "journal": [
-    {
-      "version": "vitrine",
-      "texte": "Page produit GitHub Pages — vitrine.json + generate.mjs, sections promesse / parcours / stack / journal."
-    },
-    {
-      "version": "mcp-apps",
-      "texte": "instructions initialize, get_canvas_url, blender_desktop_ui + ui://blenderremotemcp/desktop."
-    },
-    {
-      "version": "onyxia",
-      "texte": "Chart Helm, Secret sh.onyxia.release, image ghcr.io/nic01asfr/blender-remote-mcp."
-    },
-    {
-      "version": "naming",
-      "texte": "BlenderRemoteMCP — README et remote alignés (ex-BigBlender)."
-    }
-  ]
+  }
 }
