@@ -114,6 +114,14 @@ function injecter(o, chiffres) {
   return o;
 }
 
+// Typographie française : espaces insécables devant « : ; ? ! » et dans les guillemets, hors code et adresses.
+function typo(o, cle = '') {
+  if (typeof o === 'string') return ['href', 'src', 'slot'].includes(cle) ? o : o.replace(/« /g, '«\u00a0').replace(/ »/g, '\u00a0»').replace(/ ([:;?!])(?=\s|$)/g, '\u202f$1');
+  if (Array.isArray(o)) return o.map(x => typo(x, cle));
+  if (o && typeof o === 'object') return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, k === 'code' ? x : typo(x, k)]));
+  return o;
+}
+
 // Ton impersonnel : ni « je », ni « tu », ni « vous » (ni leurs formes anglaises), hors citations entre guillemets.
 const PERSONNEL = { fr: /(?<![\p{L}’'-])(je|tu|toi|ton|ta|tes|vous|votre|vos|moi|mon|ma|mes)(?![\p{L}-])|(?<![\p{L}])j[’'](?=\p{L})/iu, en: /(?<![\p{L}’'-])(I|you|your|yours|me|my|mine)(?![\p{L}’'-])/u };
 function textes(o, acc = []) {
@@ -352,13 +360,14 @@ function controlerSortie(fichiers, sortie) {
  * @param {string} o.site     dossier qui contient vitrine.json (et assets/, og.png)
  * @param {string} [o.racine] racine du dépôt (pour l'inventaire) ; par défaut le parent de `site`
  * @param {string} [o.sortie] dossier de sortie ; par défaut `sortie` de la fiche, sinon site/dist
+ * @param {boolean} [o.nettoyer]  vider le dossier de sortie avant d'écrire (non quand il est partagé, chart Helm…)
  * @param {boolean} [o.verifierSeulement]
  */
-export function construire({ site, racine, sortie, verifierSeulement = false } = {}) {
+export function construire({ site, racine, sortie, nettoyer = true, verifierSeulement = false } = {}) {
   racine ||= path.dirname(site);
   const brut = charger(site);
   const chiffres = inventaire(brut, racine);
-  const v = { ...brut, fr: injecter(brut.fr, chiffres), en: injecter(brut.en, chiffres) };
+  const v = { ...brut, fr: typo(injecter(brut.fr, chiffres)), en: injecter(brut.en, chiffres) };
   const ton = verifierTon(v);
   if (ton.length) throw new Error('ton personnel :\n- ' + ton.join('\n- '));
   if (!fs.existsSync(path.join(site, 'og.png'))) throw new Error('site/og.png manquant (image de partage 1200 x 630)');
@@ -388,7 +397,7 @@ export function construire({ site, racine, sortie, verifierSeulement = false } =
   const manque = REGISTRES[v.registre].attendus.filter(s => !presents.has(s));
   if (verifierSeulement) return { manque, fichiers: [...fichiers.keys()] };
   // Le dossier de sortie est vidé, sauf ce que la fiche demande de garder (chart Helm, script d'installation…).
-  if (fs.existsSync(sortie)) for (const f of fs.readdirSync(sortie)) if (!(v.conserver || []).includes(f)) fs.rmSync(path.join(sortie, f), { recursive: true, force: true });
+  if (nettoyer && fs.existsSync(sortie)) for (const f of fs.readdirSync(sortie)) if (!(v.conserver || []).includes(f)) fs.rmSync(path.join(sortie, f), { recursive: true, force: true });
   for (const [rel, c] of fichiers) if (c != null) { const f = path.join(sortie, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); }
   for (const [src, rel] of copies) { const f = path.join(sortie, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.copyFileSync(src, f); }
   return { manque, sortie, fichiers: [...fichiers.keys()] };
