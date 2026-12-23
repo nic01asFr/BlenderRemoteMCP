@@ -18,6 +18,11 @@ puis ouvre celle du projet (la cree si elle n'existe pas).
     le temps a attendre, sans que rien ne soit modifie.
   - Toutes les bascules passent par un seul verrou.
 
+**Savoir si la scene a change.** Le drapeau de Blender (`bpy.data.is_dirty`) ne
+suffit pas : il suit les gestes faits a l'ecran et reste faux quand un script
+modifie `bpy.data`. La garde note donc elle-meme chaque appel d'outil qui peut
+ecrire, jusqu'au prochain enregistrement.
+
 **Enregistrer.** `enregistrer_si_modifiee` enregistre la scene d'un projet
 dans son fichier si elle a change : appele periodiquement, et avant que
 l'Atelier ne lise le dossier du projet (la copie de fin de tour est a jour).
@@ -42,8 +47,16 @@ from src import projets_atelier
 BAIL_PAR_DEFAUT_S = 600
 FICHIER_ETAT = ".scene-ouverte.json"
 
+# Les outils qui ne font que lire ; tout autre outil est tenu pour une ecriture.
+_LECTURES = ("get_", "list_", "gn_list_", "mat_list_", "detect_", "blender_desktop_ui")
+
 # Executer du code dans Blender : rend le dict de l'API (`success`, `result`, `error`).
 Executer = Callable[[str], Awaitable[dict]]
+
+
+def outil_ecrit(nom: str) -> bool:
+    """Cet outil a-t-il pu changer la scene ? Dans le doute, oui."""
+    return not str(nom or "").startswith(_LECTURES)
 
 
 class Occupe(Exception):
@@ -124,7 +137,7 @@ def code_bascule(*, enregistrer: str | None, copier_vers: str | None, ouvrir: st
 def code_enregistrer(fichier: str) -> str:
     return (
         "import bpy\n"
-        f"if bpy.data.filepath == {fichier!r} and bpy.data.is_dirty:\n"
+        f"if bpy.data.filepath == {fichier!r}:\n"
         "    bpy.ops.wm.save_mainfile()\n"
         "    result = True\n"
         "else:\n"
@@ -159,6 +172,8 @@ class GardeScene:
         self._activite: dict[str, float] = {}
         self._dernier_fichier: dict[str, str] = {}
         self._fichier_connu: str = ""
+        # Un outil a ecrit dans la scene ouverte depuis son dernier enregistrement.
+        self._ecrite = False
         self._charge = False
 
     # -- etat persiste (survit a un redemarrage du serveur MCP)
@@ -183,6 +198,7 @@ class GardeScene:
                 k: str(v) for k, v in (brut.get("dernier_fichier") or {}).items()
                 if projets_atelier.slug_valide(k) and isinstance(v, str)
             }
+            self._ecrite = brut.get("ecrite") is True
 
     def _ecrire(self) -> None:
         chemin = self._chemin_etat()
@@ -190,7 +206,11 @@ class GardeScene:
             chemin.parent.mkdir(parents=True, exist_ok=True)
             provisoire = chemin.with_name(chemin.name + ".tmp")
             provisoire.write_text(
-                json.dumps({"activite": self._activite, "dernier_fichier": self._dernier_fichier}),
+                json.dumps({
+                    "activite": self._activite,
+                    "dernier_fichier": self._dernier_fichier,
+                    "ecrite": self._ecrite,
+                }),
                 encoding="utf-8",
             )
             os.replace(provisoire, chemin)
@@ -213,7 +233,7 @@ class GardeScene:
 
     async def _etat(self) -> EtatBlender:
         brut = await self._appeler(CODE_ETAT) or {}
-        etat = EtatBlender(fichier=str(brut.get("fichier") or ""), modifie=bool(brut.get("modifie")))
+        etat = EtatBlender(fichier=str(brut.get("fichier") or ""), modifie=self._ecrite or bool(brut.get("modifie")))
         self._fichier_connu = etat.fichier
         return etat
 
@@ -268,6 +288,7 @@ class GardeScene:
             self._fichier_connu = ouvert
             if ouvert != ouvrir:
                 raise EchecScene(f"Blender a ouvert {ouvert!r} au lieu de {ouvrir!r}")
+            self._ecrite = False
             if proprio is not None:
                 self._dernier_fichier[proprio] = etat.fichier
             self._toucher(slug, ouvert)
@@ -281,10 +302,22 @@ class GardeScene:
                 "copiee_vers": copier_vers,
             }
 
-    async def apres_appel(self, slug: str) -> None:
-        """Un outil du projet vient de travailler : il garde la main, et son fichier est retenu."""
+    async def noter_ecriture(self) -> None:
+        """Un outil appele sans projet a pu changer la scene ouverte."""
         async with self._verrou:
             self._charger()
+            if not self._ecrite:
+                self._ecrite = True
+                self._ecrire()
+
+    async def apres_appel(self, slug: str, *, ecriture: bool = True) -> None:
+        """Un outil du projet vient de travailler : il garde la main, et son fichier est retenu.
+
+        `ecriture` : l'outil a pu changer la scene ; elle reste a enregistrer.
+        """
+        async with self._verrou:
+            self._charger()
+            self._ecrite = self._ecrite or ecriture
             try:
                 etat = await self._etat()
             except EchecScene:
@@ -305,5 +338,8 @@ class GardeScene:
             if proprio is None or (slug is not None and proprio != slug) or not etat.modifie:
                 return None
             if await self._appeler(code_enregistrer(etat.fichier)):
+                if self._ecrite:
+                    self._ecrite = False
+                    self._ecrire()
                 return etat.fichier
             return None

@@ -407,6 +407,36 @@ def test_la_liste_du_dossier_enregistre_d_abord_la_scene(client_mcp, cle, appels
     ]
 
 
+def test_le_travail_d_un_script_est_enregistre_avant_la_liste(client_mcp, cle, appels, blender_mono, tmp_path):
+    # Blender ne se dit pas modifie apres un script : la garde s'en souvient pour lui.
+    _outil(client_mcp, cle, "execute_python", {"code": "result = 1"}, projet="bati-3d")
+    blender_mono.scripter("colonnade")
+    client_mcp.get("/v1/projets/bati-3d/fichiers", headers={"Authorization": f"Bearer {cle}"})
+    scene = tmp_path / "atelier" / "bati-3d" / "bati-3d.blend"
+    assert scene.read_text(encoding="utf-8") == "colonnade"
+
+
+def test_la_liste_sans_enregistrer_ne_derange_pas_blender(client_mcp, cle, appels, blender_mono, tmp_path):
+    _outil(client_mcp, cle, "execute_python", {"code": "result = 1"}, projet="bati-3d")
+    blender_mono.scripter("colonnade")
+    blender_mono.codes.clear()
+    r = client_mcp.get(
+        "/v1/projets/bati-3d/fichiers", params={"enregistrer": "non"}, headers={"Authorization": f"Bearer {cle}"}
+    )
+    assert r.status_code == 200 and [f["chemin"] for f in r.json()["fichiers"]] == ["bati-3d.blend"]
+    assert blender_mono.codes == []
+    scene = tmp_path / "atelier" / "bati-3d" / "bati-3d.blend"
+    assert scene.read_text(encoding="utf-8") == "scene vide"
+
+
+def test_un_script_sans_projet_n_est_pas_perdu(client_mcp, cle, appels, blender_mono, tmp_path):
+    _outil(client_mcp, cle, "execute_python", {"code": "result = 1"})
+    blender_mono.scripter("essai sans projet")
+    _outil(client_mcp, cle, "list_objects", {}, projet="bati-3d")
+    copies = list((tmp_path / "scenes").glob("ancien-avant-bati-3d-*.blend"))
+    assert [c.read_text(encoding="utf-8") for c in copies] == ["essai sans projet"]
+
+
 def test_deposer_sur_la_scene_ouverte_est_refuse(client_mcp, cle, appels, blender_mono, tmp_path):
     _outil(client_mcp, cle, "list_objects", {}, projet="bati-3d")
     blender_mono.travailler("travail en cours")

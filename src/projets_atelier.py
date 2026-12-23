@@ -9,6 +9,8 @@ Chaque projet de l'Atelier a un dossier sur le volume du service, sous
 authentifiees par la cle du connecteur :
 
   - `GET  /v1/projets/{slug}/fichiers`           -> {"fichiers": [{chemin, taille, sha256}]}
+    La scene ouverte du projet est d'abord enregistree, sauf `?enregistrer=non`
+    (l'Atelier regarde les fichiers pendant que l'agent travaille).
   - `GET  /v1/projets/{slug}/fichiers/{chemin}`  -> le contenu en flux, en-tete X-Sha256
   - `PUT  /v1/projets/{slug}/fichiers/{chemin}`  <- le contenu en flux, X-Sha256 obligatoire
 
@@ -162,7 +164,8 @@ def routeur(
     """Les routes d'echange d'un projet.
 
     `avant_liste(slug)` : appele avant de lister le dossier (la scene ouverte
-    du projet y est enregistree, la copie de l'Atelier est a jour).
+    du projet y est enregistree, la copie de l'Atelier est a jour), sauf quand
+    la requete demande `enregistrer=non`.
     `fichier_ouvert()` : le fichier que Blender a ouvert ; un depot sur ce
     fichier est refuse, sinon le prochain enregistrement l'ecraserait.
     `ouvrir(slug)` : `POST /v1/projets/{slug}/ouvrir` ouvre la scene du projet.
@@ -187,7 +190,7 @@ def routeur(
         dossier, refus = await _cible(request, slug, None)
         if refus:
             return refus
-        if avant_liste is not None:
+        if avant_liste is not None and request.query_params.get("enregistrer") != "non":
             try:
                 await avant_liste(slug)
             except Exception:  # noqa: BLE001 - la liste reste servie, sans enregistrement
