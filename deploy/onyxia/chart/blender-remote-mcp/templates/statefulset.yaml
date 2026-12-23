@@ -62,11 +62,13 @@ spec:
               path: /health/ready
               port: mcp
             periodSeconds: 15
+            timeoutSeconds: 5
           livenessProbe:
             httpGet:
               path: /health
               port: mcp
             periodSeconds: 30
+            timeoutSeconds: 5
             failureThreshold: 4
       volumes:
         - name: projects
