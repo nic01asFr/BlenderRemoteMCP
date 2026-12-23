@@ -84,6 +84,11 @@ class FauxBlender:
         self.modifie = True
 
 
+    def scripter(self, contenu: str) -> None:
+        """Un script `bpy.data` : la scene change, le drapeau 'modifie' de Blender ne bouge pas."""
+        self.contenu = contenu
+
+
 class Horloge:
     def __init__(self):
         self.t = 1_000_000.0
@@ -253,6 +258,75 @@ def test_enregistrer_ne_touche_pas_un_autre_projet_ni_une_scene_sans_projet(mond
     lancer(monde.garde.assurer("projet-a"))
     monde.blender.travailler("travail de A")
     assert lancer(monde.garde.enregistrer_si_modifiee("projet-b")) is None
+
+
+def test_le_travail_d_un_script_est_enregistre_sans_drapeau_de_blender(monde):
+    # Vu le 23/12 : une centaine d'objets poses par des scripts, `is_dirty` faux,
+    # aucun enregistrement en 50 minutes.
+    lancer(monde.garde.assurer("bati-3d"))
+    monde.blender.scripter("colonnade")
+    lancer(monde.garde.apres_appel("bati-3d"))
+    fichier = lancer(monde.garde.enregistrer_si_modifiee("bati-3d"))
+    assert fichier and Path(fichier).read_text(encoding="utf-8") == "colonnade"
+    assert lancer(monde.garde.enregistrer_si_modifiee("bati-3d")) is None
+
+
+def test_le_travail_d_un_script_survit_au_changement_de_projet(monde):
+    lancer(monde.garde.assurer("projet-a"))
+    monde.blender.scripter("colonnade")
+    lancer(monde.garde.apres_appel("projet-a"))
+    monde.horloge.t += 601
+    lancer(monde.garde.assurer("projet-b"))
+    assert (monde.racine / "projet-a" / "projet-a.blend").read_text(encoding="utf-8") == "colonnade"
+    # La scene ouverte ensuite n'a rien a enregistrer.
+    assert lancer(monde.garde.enregistrer_si_modifiee()) is None
+
+
+def test_un_appel_de_lecture_ne_fait_rien_enregistrer(monde):
+    lancer(monde.garde.assurer("bati-3d"))
+    lancer(monde.garde.apres_appel("bati-3d", ecriture=False))
+    assert lancer(monde.garde.enregistrer_si_modifiee("bati-3d")) is None
+
+
+def test_un_script_sans_projet_est_copie_avant_la_bascule(monde):
+    monde.blender.scripter("essai sans projet")
+    lancer(monde.garde.noter_ecriture())
+    r = lancer(monde.garde.assurer("bati-3d"))
+    assert Path(r["copiee_vers"]).read_text(encoding="utf-8") == "essai sans projet"
+
+
+def test_l_ecriture_a_enregistrer_survit_a_un_redemarrage(monde):
+    lancer(monde.garde.assurer("bati-3d"))
+    monde.blender.scripter("colonnade")
+    lancer(monde.garde.apres_appel("bati-3d"))
+    autre = sp.GardeScene(
+        monde.blender.executer,
+        horloge=monde.horloge,
+        racine_fn=lambda: monde.racine,
+        sans_projet_fn=lambda: monde.sans_projet,
+        bail_fn=lambda: 600,
+    )
+    fichier = lancer(autre.enregistrer_si_modifiee("bati-3d"))
+    assert fichier and Path(fichier).read_text(encoding="utf-8") == "colonnade"
+
+
+def test_un_enregistrement_rate_reste_a_faire(monde):
+    lancer(monde.garde.assurer("bati-3d"))
+    monde.blender.scripter("colonnade")
+    lancer(monde.garde.apres_appel("bati-3d"))
+    monde.blender.echouer_enregistrement = True
+    with pytest.raises(sp.EchecScene):
+        lancer(monde.garde.enregistrer_si_modifiee("bati-3d"))
+    monde.blender.echouer_enregistrement = False
+    assert lancer(monde.garde.enregistrer_si_modifiee("bati-3d"))
+
+
+@pytest.mark.parametrize("outil,ecrit", [
+    ("execute_python", True), ("create_object", True), ("undo", True), ("outil_inconnu", True),
+    ("get_scene_info", False), ("get_screenshot", False), ("list_objects", False),
+])
+def test_quels_outils_ecrivent(outil, ecrit):
+    assert sp.outil_ecrit(outil) is ecrit
 
 
 # ── Le fichier d'un projet ───────────────────────────────────────────────────

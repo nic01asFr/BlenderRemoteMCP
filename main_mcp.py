@@ -2597,6 +2597,7 @@ async def mcp_handler(request: Request):
     # Un outil appele pour un projet travaille sur la scene de ce projet :
     # la garde l'ouvre d'abord, sans jamais ecraser celle d'un autre.
     garde = _garde_scene if (projet and method == "tools/call") else None
+    outil = str((body.get("params") or {}).get("name") or "") if method == "tools/call" else ""
     if garde is not None:
         try:
             await garde.assurer(projet)
@@ -2619,9 +2620,11 @@ async def mcp_handler(request: Request):
         projets_atelier.PROJET_COURANT.reset(marque)
         if garde is not None:
             try:
-                await garde.apres_appel(projet)
+                await garde.apres_appel(projet, ecriture=scene_projet.outil_ecrit(outil))
             except Exception as e:
                 logger.warning(f"Scene du projet {projet} : suivi impossible apres l'appel ({e})")
+        elif _garde_scene is not None and outil and scene_projet.outil_ecrit(outil):
+            await _garde_scene.noter_ecriture()
     if reponse is None:
         return Response(status_code=202, headers={"mcp-session-id": session_id})
 
