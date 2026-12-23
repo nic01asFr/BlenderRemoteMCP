@@ -121,6 +121,7 @@ spec:
               path: /health/ready
               port: 8100
             periodSeconds: 15
+            timeoutSeconds: 5
           livenessProbe:
             # Sonde de vie volontairement superficielle : si Blender tombe,
             # supervisord le releve dans le container ; redemarrer le pod
@@ -129,6 +130,7 @@ spec:
               path: /health
               port: 8100
             periodSeconds: 30
+            timeoutSeconds: 5
             failureThreshold: 4
       volumes:
         - name: projects

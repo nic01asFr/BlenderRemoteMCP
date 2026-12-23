@@ -15,6 +15,8 @@ import os
 import base64
 import socket
 import struct
+import threading
+import time
 
 app = FastAPI(title="Blender Container API")
 
@@ -27,6 +29,23 @@ HEADER_FORMAT = ">I"
 HEADER_SIZE = 4
 MAX_MESSAGE_BYTES = 64 * 1024 * 1024
 SOCKET_TIMEOUT = 180.0
+
+# Les sondes de Kubernetes n'attendent qu'une seconde par defaut.
+DELAI_SANTE = 0.8
+# Un script qui a depasse son delai tourne encore dans Blender. Au-dela de
+# cette duree sans reponse, Blender est tenu pour fige.
+OCCUPATION_MAX_S = 900.0
+
+# Ce que Blender est en train de faire, vu d'ici. Il n'execute qu'une commande
+# a la fois : l'interroger pendant un script ferait attendre la question
+# derriere le script, et une sonde muette retire le pod a tous les agents.
+_verrou = threading.Lock()
+_en_cours = 0
+_depasse_depuis = None
+
+
+def _maintenant() -> float:
+    return time.monotonic()
 
 
 class ExecuteRequest(BaseModel):
@@ -73,7 +92,23 @@ def _recv_exactly(sock, n: int):
 
 
 def send_to_blender(command: dict) -> dict:
-    """Envoie une commande a l'addon Blender via le socket Unix.
+    """Envoie une commande a Blender et retient qu'il est occupe."""
+    global _en_cours, _depasse_depuis
+    with _verrou:
+        _en_cours += 1
+    try:
+        result = _transporter(command, SOCKET_TIMEOUT)
+    finally:
+        with _verrou:
+            _en_cours -= 1
+    if str(result.get("error", "")).startswith("Timeout apres "):
+        with _verrou:
+            _depasse_depuis = _maintenant()
+    return result
+
+
+def _transporter(command: dict, delai: float) -> dict:
+    """Porte une commande jusqu'a l'addon Blender par le socket Unix.
 
     Cadrage en longueur prefixee : l'ancien delimiteur newline dependait de
     l'echappement JSON pour ne pas couper une charge utile au mauvais endroit,
@@ -82,7 +117,7 @@ def send_to_blender(command: dict) -> dict:
     sock = None
     try:
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(SOCKET_TIMEOUT)
+        sock.settimeout(delai)
         sock.connect(BLENDER_SOCKET)
 
         payload = json.dumps(command).encode("utf-8")
@@ -100,7 +135,7 @@ def send_to_blender(command: dict) -> dict:
             return {"success": False, "error": "Reponse tronquee"}
         return json.loads(body.decode("utf-8"))
     except socket.timeout:
-        return {"success": False, "error": f"Timeout apres {SOCKET_TIMEOUT}s"}
+        return {"success": False, "error": f"Timeout apres {delai}s"}
     except Exception as e:
         return {"success": False, "error": f"{type(e).__name__}: {e}"}
     finally:
@@ -112,13 +147,22 @@ def send_to_blender(command: dict) -> dict:
 
 
 @app.get("/health")
-async def health():
-    """Health check endpoint"""
-    # Check if Blender socket exists
+def health():
+    """Blender repond-il ? Un Blender occupe est en service, pas en panne."""
+    global _depasse_depuis
     if os.path.exists(BLENDER_SOCKET):
-        result = send_to_blender({"action": "ping"})
-        if result.get("success"):
-            return {"status": "healthy", "blender": "running"}
+        with _verrou:
+            occupe = _en_cours > 0
+        if occupe:
+            return {"status": "healthy", "blender": "running", "occupe": True}
+        if _transporter({"action": "ping"}, DELAI_SANTE).get("success"):
+            with _verrou:
+                _depasse_depuis = None
+            return {"status": "healthy", "blender": "running", "occupe": False}
+        with _verrou:
+            depuis = _depasse_depuis
+        if depuis is not None and _maintenant() - depuis <= OCCUPATION_MAX_S:
+            return {"status": "healthy", "blender": "running", "occupe": True}
     return JSONResponse(
         status_code=503,
         content={"status": "unhealthy", "blender": "not responding"}
@@ -126,7 +170,7 @@ async def health():
 
 
 @app.get("/api/scene")
-async def get_scene():
+def get_scene():
     """Get current scene information"""
     result = send_to_blender({"action": "get_scene"})
     if not result.get("success"):
@@ -135,7 +179,7 @@ async def get_scene():
 
 
 @app.get("/api/objects")
-async def list_objects():
+def list_objects():
     """List all objects in the scene"""
     result = send_to_blender({"action": "list_objects"})
     if not result.get("success"):
@@ -144,7 +188,7 @@ async def list_objects():
 
 
 @app.get("/api/object/{name}")
-async def get_object(name: str):
+def get_object(name: str):
     """Get details of a specific object"""
     result = send_to_blender({"action": "get_object", "name": name})
     if not result.get("success"):
@@ -153,7 +197,7 @@ async def get_object(name: str):
 
 
 @app.post("/api/object")
-async def create_object(request: ObjectRequest):
+def create_object(request: ObjectRequest):
     """Create a new object"""
     result = send_to_blender({
         "action": "create_object",
@@ -169,7 +213,7 @@ async def create_object(request: ObjectRequest):
 
 
 @app.delete("/api/object/{name}")
-async def delete_object(name: str):
+def delete_object(name: str):
     """Delete an object"""
     result = send_to_blender({"action": "delete_object", "name": name})
     if not result.get("success"):
@@ -178,7 +222,7 @@ async def delete_object(name: str):
 
 
 @app.put("/api/object/{name}")
-async def modify_object(name: str, request: ModifyRequest):
+def modify_object(name: str, request: ModifyRequest):
     """Modify an object's properties"""
     result = send_to_blender({
         "action": "modify_object",
@@ -194,7 +238,7 @@ async def modify_object(name: str, request: ModifyRequest):
 
 
 @app.post("/api/object/{name}/material")
-async def set_material(name: str, request: MaterialRequest):
+def set_material(name: str, request: MaterialRequest):
     """Set object material/color"""
     result = send_to_blender({
         "action": "set_material",
@@ -207,7 +251,7 @@ async def set_material(name: str, request: MaterialRequest):
 
 
 @app.post("/api/execute")
-async def execute_code(request: ExecuteRequest):
+def execute_code(request: ExecuteRequest):
     """Execute arbitrary Python code in Blender"""
     result = send_to_blender({
         "action": "execute",
@@ -219,7 +263,7 @@ async def execute_code(request: ExecuteRequest):
 
 
 @app.post("/api/save")
-async def save_project(request: SaveRequest):
+def save_project(request: SaveRequest):
     """Save current project"""
     filepath = request.filepath or "/projects/current.blend"
     result = send_to_blender({
@@ -238,7 +282,7 @@ async def save_project(request: SaveRequest):
 
 
 @app.post("/api/load")
-async def load_project(request: LoadRequest):
+def load_project(request: LoadRequest):
     """Load a project"""
     filepath = request.filepath
 
@@ -261,7 +305,7 @@ async def load_project(request: LoadRequest):
 
 
 @app.get("/api/screenshot")
-async def screenshot(width: int = 1920, height: int = 1080):
+def screenshot(width: int = 1920, height: int = 1080):
     """Capture de l'ecran X11 par ffmpeg, avec repli sur un rendu Blender.
 
     Une capture d'ecran doit montrer ce que l'utilisateur voit dans le canvas :
@@ -330,7 +374,7 @@ async def screenshot(width: int = 1920, height: int = 1080):
 
 
 @app.get("/api/gpu")
-async def detect_gpu():
+def detect_gpu():
     """Detect available GPU devices for rendering"""
     result = send_to_blender({"action": "detect_gpu"})
     if not result.get("success"):
@@ -347,7 +391,7 @@ class RenderConfigRequest(BaseModel):
 
 
 @app.post("/api/render/configure")
-async def configure_render(request: RenderConfigRequest):
+def configure_render(request: RenderConfigRequest):
     """Configure render engine and device (GPU/CPU)"""
     result = send_to_blender({
         "action": "configure_render",
@@ -367,7 +411,7 @@ class KeypressRequest(BaseModel):
 
 
 @app.post("/api/keypress")
-async def send_keypress(request: KeypressRequest):
+def send_keypress(request: KeypressRequest):
     """Send keypress to Blender window using xdotool"""
     try:
         # Map common key names to xdotool format
@@ -406,7 +450,7 @@ async def send_keypress(request: KeypressRequest):
 
 
 @app.post("/api/restart")
-async def restart_blender():
+def restart_blender():
     """Restart the Blender process via supervisorctl"""
     try:
         result = subprocess.run(
@@ -429,7 +473,7 @@ class MouseClickRequest(BaseModel):
 
 
 @app.post("/api/click")
-async def send_click(request: MouseClickRequest):
+def send_click(request: MouseClickRequest):
     """Send mouse click to specific coordinates"""
     try:
         result = subprocess.run(

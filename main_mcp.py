@@ -3250,6 +3250,7 @@ async def health_ready():
             amont = reponse.json()
             pret = reponse.status_code == 200 and amont.get("blender") == "running"
             detail["blender"] = amont.get("blender", "inconnu")
+            detail["occupe"] = bool(amont.get("occupe"))
         except Exception as e:
             pret = False
             detail["blender"] = f"injoignable: {type(e).__name__}"
